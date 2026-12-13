@@ -35,26 +35,38 @@ export default function App() {
 }
 
 type AdviceData = { available: boolean; advice: string | null; reason: string | null };
+type AdviceState = { wardId: string; text: string; reason: string; loading: boolean };
 
 /**
  * Asks the server for clothing advice, but only while the alerts page is on screen: the answer
  * costs a Gemini call, and the server caches it per ward for everyone else.
  */
 function useAdvice(wardId: string | null | undefined, active: boolean) {
-  const [text, setText] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState<AdviceState | null>(null);
   useEffect(() => {
-    if (!active || !wardId) { setText(""); setLoading(false); return; }
+    if (!active || !wardId) { setState(null); return; }
     const controller = new AbortController();
-    setLoading(true);
-    setText("");
+    setState({ wardId, text: "", reason: "", loading: true });
     api<AdviceData>(`/wards/${encodeURIComponent(wardId)}/weather/advice`, controller.signal, "no-store")
-      .then(data => { if (data.available && data.advice) setText(data.advice); })
-      .catch(() => { /* Advice is a bonus; the threshold alerts above still stand. */ })
-      .finally(() => setLoading(false));
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const text = data.available ? data.advice?.trim() ?? "" : "";
+        setState({
+          wardId, text, loading: false,
+          reason: text ? "" : data.reason || "Trợ lý chưa tạo được gợi ý lúc này.",
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setState({
+          wardId, text: "", loading: false,
+          reason: "Không tải được gợi ý thời tiết. Vui lòng thử lại sau.",
+        });
+      });
     return () => controller.abort();
   }, [wardId, active]);
-  return { text, loading };
+  if (!active || !wardId) return null;
+  return state?.wardId === wardId ? state : { wardId, text: "", reason: "", loading: true };
 }
 
 function Dashboard({ onNavigate, locations, view }: {
@@ -158,7 +170,8 @@ function Dashboard({ onNavigate, locations, view }: {
           <p className="notice" role="status">Chưa có danh mục tỉnh/thành phố.</p>}
         {error && <p className="notice" role="status">{error}</p>}
         {view === "/chat" ? (account
-          ? <ChatPage token={account.access_token} />
+          ? <ChatPage token={account.access_token} wardId={locations.effectiveWardId ?? null}
+              wardName={locations.effectiveWard?.name ?? null} />
           : <section className="glass" aria-live="polite">
               <h2><span aria-hidden="true">✨</span> Trợ lý thời tiết</h2>
               <p>Cần đăng nhập để dùng trợ lý, vì mỗi tài khoản có hạn mức câu hỏi riêng.</p>
@@ -203,15 +216,23 @@ function Dashboard({ onNavigate, locations, view }: {
           </>}
           <section className="glass alerts" aria-live="polite">
             <h2><span aria-hidden="true">⚠</span> Cảnh báo thời tiết</h2>
-            {!event ? <p>Chưa có dữ liệu để đánh giá.</p> : !event.alerts.length ? <p>Chưa ghi nhận chỉ số vượt ngưỡng.</p> : event.alerts.map((alert) => <p className="alert" key={alert.code}>{alert.message}</p>)}
+            {!event ? <p>Chưa có dữ liệu để đánh giá.</p> : !event.alerts.length ? <p>Chưa ghi nhận chỉ số thời tiết vượt ngưỡng{stale ? " trong bản tin gần nhất" : ""}.</p> : event.alerts.map((alert) => <p className="alert" key={alert.code}>{alert.message}</p>)}
             <small>Ngưỡng demo · Không thay thế cảnh báo khí tượng chính thức</small>
+            {view === "/alerts" && <section className="alert-summary">
+              <h3>{stale ? "Thời tiết theo bản tin gần nhất" : "Thời tiết hiện tại"}</h3>
+              {current ? <>
+                <p><strong>{condition}</strong> · {current.temperature} °C</p>
+                <p>Độ ẩm {current.humidity}% · Gió {current.wind_speed} km/h · Mưa {current.rainfall} mm/h</p>
+                <small>{source} · Cập nhật {time(current.observed_at)} (giờ Việt Nam)</small>
+              </> : <p>Chưa có dữ liệu thời tiết.</p>}
+            </section>}
             {/* Kept visually separate: thresholds above are fixed rules, this part is generated. */}
-            {(advice.loading || advice.text) && <div className="advice">
+            {advice && <div className="advice">
               <h3><span aria-hidden="true">✨</span> Gợi ý hôm nay</h3>
               {advice.loading
                 ? <p role="status">Đang hỏi trợ lý…</p>
-                : <p>{advice.text}</p>}
-              {advice.text && <small>Gemini tổng hợp từ Open-Meteo: nhiệt độ cảm nhận, UV, chất lượng không khí, gió giật · Không phải cảnh báo chính thức</small>}
+                : <p>{advice.text || advice.reason}</p>}
+              {advice.text && <small>Gemini tổng hợp từ dữ liệu Open-Meteo · Không phải cảnh báo chính thức</small>}
             </div>}
           </section>
         </div>)}

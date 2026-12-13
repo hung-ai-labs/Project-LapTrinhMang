@@ -26,8 +26,4 @@ public class ChatMessage extends BaseEntity {
 
   @Column(nullable = false, columnDefinition = "text")
   private String content;
-
-  /** JSON array of retrieved sources, kept so the UI can re-render past answers. */
-  @Column(columnDefinition = "text")
-  private String citations;
 }

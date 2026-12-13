@@ -117,6 +117,9 @@ h2 { font-size: .875rem; font-weight: 500; margin: 0; }
 .forecast { display: flex; flex-direction: column; }
 .alerts > p { font-size: .875rem; line-height: 1.5; margin: 16px 0; }
 .alerts > small { margin-top: auto; }
+.alert-summary { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.alert-summary h3 { font-size: .875rem; font-weight: 500; color: var(--muted); margin: 0 0 8px; }
+.alert-summary p { font-size: .875rem; line-height: 1.5; margin: 0 0 8px; }
 .alert { color: #ffedcc; }
 .forecast-line { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
 .forecast-line strong { font-size: 4rem; line-height: 1.2; font-weight: 300; }

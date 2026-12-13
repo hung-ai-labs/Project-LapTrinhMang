@@ -49,21 +49,7 @@
 .chat-bubble.user { align-self: flex-end; background: var(--option-selected); border: 1px solid var(--control-border); }
 .chat-bubble.model { align-self: flex-start; background: #ffffff14; border: 1px solid var(--border); }
 
-.chat-sources {
-  margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
-  display: flex; flex-wrap: wrap; gap: 6px; font-size: .6875rem; color: var(--muted);
-}
-.chat-sources span { background: #ffffff14; padding: 2px 6px; border-radius: 6px; }
-
-/* Blinking caret marks text that is still arriving over SSE. */
-.chat-caret {
-  display: inline-block; width: 7px; height: 1em; margin-left: 2px;
-  background: var(--control-highlight); vertical-align: text-bottom; animation: chat-blink 1s steps(2) infinite;
-}
-@keyframes chat-blink { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .chat-caret { animation: none; } }
-
-.chat-tool { color: var(--muted); font-size: .8125rem; margin: 0; font-style: italic; }
+.chat-status { color: var(--muted); font-size: .8125rem; margin: 0; font-style: italic; }
 .chat-error { color: #ffd2d2; font-size: .8125rem; margin: 0; }
 
 .chat-input { display: flex; gap: 10px; align-items: flex-end; }

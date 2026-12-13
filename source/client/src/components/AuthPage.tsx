@@ -65,8 +65,6 @@ export default function AuthPage({ onGuest }: { onGuest: () => void }) {
         </div>
         <div className="auth-panel-body">
         <h1 id="auth-title">{register ? "Đăng ký" : "Đăng nhập"}</h1>
-        <button type="button" className="google-status google-action" disabled title="Đăng nhập Google chưa được kết nối"><span aria-hidden="true" className="google-g">G</span>Tiếp tục với Google</button>
-        <div className="auth-divider"><span>hoặc dùng email</span></div>
         <form key={register ? "register" : "login"} onSubmit={submit}>
           <fieldset disabled={busy}>
             {register && <div className="auth-field"><label htmlFor="name">Họ và tên</label><input id="name" name="name" autoComplete="name" placeholder="Nguyễn Minh Anh" required maxLength={100} /></div>}

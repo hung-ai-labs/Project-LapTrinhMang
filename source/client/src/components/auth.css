@@ -23,11 +23,6 @@
 .auth-panel-body { padding: var(--auth-space-3) var(--auth-space-4); }
 .auth-panel h1 { font-size: 1.75rem; letter-spacing: -.04em; line-height: 1.3; margin: 0 0 var(--auth-space-3); }
 .auth-page button, .auth-page input { font: inherit; }
-.google-status { display: flex; align-items: center; justify-content: center; gap: var(--auth-space-2); width: 100%; border: 1px solid var(--auth-control-border); border-radius: var(--auth-radius); padding: .75rem; background: transparent; color: var(--auth-text); cursor: pointer; font-size: .875rem !important; }
-.google-status:hover { background: var(--auth-input); }
-.google-g { font-weight: 700; font-size: 1.125rem; }
-.auth-divider { display: flex; align-items: center; gap: var(--auth-space-2); margin: var(--auth-space-3) 0; color: var(--muted); font-size: .75rem; }
-.auth-divider::before, .auth-divider::after { content: ''; height: 1px; flex: 1; background: var(--border); }
 .auth-page fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .auth-field { margin-bottom: var(--auth-space-2); }
 .auth-field label { display: block; color: var(--auth-text); font-size: .8125rem; margin-bottom: var(--auth-space-1); }

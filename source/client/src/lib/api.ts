@@ -46,6 +46,13 @@ export interface Forecast {
   target_at: string;
   fetched_at: string;
 }
+/** Reply of POST /geography/nearest-ward: the ward whose centre is closest to a coordinate. */
+export interface NearestWard {
+  ward: Ward;
+  province: Province;
+  distance_km: number;
+  match_type: string;
+}
 export class ApiError extends Error {
   readonly status: number;
 
@@ -83,6 +90,15 @@ export function withTimeout(signal?: AbortSignal, ms = REQUEST_TIMEOUT_MS): Abor
   return controller.signal;
 }
 
+/** Unwraps the shared envelope, turning both a transport and a business failure into ApiError. */
+async function unwrap<T>(response: Response, fallback: string): Promise<T> {
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.success !== true) {
+    throw new ApiError(body?.error?.message || `${fallback} (${response.status}).`, response.status);
+  }
+  return body.data as T;
+}
+
 export async function api<T>(
   path: string, signal?: AbortSignal, cache: RequestCache = "default",
 ): Promise<T> {
@@ -92,14 +108,22 @@ export async function api<T>(
   } catch (error) {
     throw networkError(error);
   }
-  const body = await response.json().catch(() => null);
-  if (!response.ok || body?.success !== true) {
-    throw new ApiError(
-      body?.error?.message || `Không tải được dữ liệu (${response.status}).`,
-      response.status,
-    );
+  return unwrap<T>(response, "Không tải được dữ liệu");
+}
+
+export async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: withTimeout(signal),
+    });
+  } catch (error) {
+    throw networkError(error);
   }
-  return body.data as T;
+  return unwrap<T>(response, "Không gửi được yêu cầu");
 }
 export async function catalog<T>(path: string, signal: AbortSignal): Promise<T[]> {
   const records: T[] = [];

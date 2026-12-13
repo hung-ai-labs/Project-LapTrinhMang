@@ -59,10 +59,9 @@ Demo simulator: đặt `WEATHER_SOURCE=simulator` trong `.env`, chạy lại ser
 - Current Open-Meteo, lịch sử quan sát API, cảnh báo ngưỡng nhiệt/mưa/gió.
 - Preview giờ tiếp theo, dự báo 7 ngày theo xã và dự báo theo giờ/ngày 3 thành phố.
 - TCP NDJSON: frame tối đa 8 KiB, idempotency theo event UUID, ACK; WS theo xã và heartbeat 15 giây.
-- Chatbot Gemini streaming qua **SSE**, có nhiều đoạn chat và lịch sử hội thoại, cần đăng nhập.
-  Số liệu thời tiết lấy qua function calling nên không bị bịa; hỏi về nghiên cứu thì dùng RAG
-  (pgvector + `gemini-embedding-001`) trên chính các báo cáo trong repo, trả lời kèm trích dẫn.
-  Đặt `GEMINI_API_KEY` trong `source/server/.env`, build chỉ mục bằng profile `index-docs`.
+- Chatbot Gemini hỏi đáp qua **HTTP/JSON**, có nhiều đoạn chat và lịch sử hội thoại, cần đăng nhập.
+  Backend lấy dữ liệu thời tiết từ Open-Meteo theo xã/phường đang chọn, rồi gửi số liệu cùng câu hỏi
+  cho Gemini. Cấu hình `GEMINI_API_KEY` trong `source/server/.env`.
 - Database lưu UTC; frontend hiển thị giờ Việt Nam. Đơn vị °C, %, km/h, mm/h.
 - Collector Java có outbox file và gửi lại qua TCP. Chạy một JVM để hub và listener dùng chung trạng thái.
 - Dự báo Open-Meteo và luật ngưỡng không phải mô hình AI do nhóm tự huấn luyện.

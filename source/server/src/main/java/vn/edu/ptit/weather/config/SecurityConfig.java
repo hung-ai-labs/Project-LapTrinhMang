@@ -34,10 +34,7 @@ public class SecurityConfig {
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             a ->
-                // SSE finishes on an ASYNC dispatch with an empty SecurityContext; re-authorising
-                // it would deny the response after the body was already streamed.
-                a.shouldFilterAllDispatcherTypes(false)
-                    .requestMatchers(
+                a.requestMatchers(
                         "/api/v1/auth/me",
                         "/api/v1/auth/logout",
                         "/api/v1/users/**",

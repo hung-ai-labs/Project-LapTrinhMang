@@ -9,65 +9,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import vn.edu.ptit.weather.entity.*;
 import vn.edu.ptit.weather.exception.ApiException;
-import vn.edu.ptit.weather.tool.FindWardTool;
 
 /** Covers the chatbot pieces that must behave correctly without calling Gemini. */
 class ChatParityTest {
   private final ObjectMapper json = new ObjectMapper();
-
-  // --- Markdown chunking ---
-
-  @Test
-  void splitsSectionsAtHeadings() {
-    var passages =
-        MarkdownChunker.split(
-            """
-            # Tiêu đề
-            Đoạn mở đầu đủ dài để giữ lại trong chỉ mục tìm kiếm của dự án này.
-
-            ## Mục hai
-            Nội dung của mục hai cũng đủ dài để không bị loại bỏ khỏi chỉ mục.
-            """);
-    assertThat(passages).hasSize(2);
-    assertThat(passages.get(0).heading()).isEqualTo("Tiêu đề");
-    assertThat(passages.get(1).heading()).isEqualTo("Mục hai");
-    assertThat(passages.get(1).text()).contains("mục hai");
-  }
-
-  @Test
-  void treatsHashInsideCodeFenceAsContentNotHeading() {
-    var passages =
-        MarkdownChunker.split(
-            """
-            # Cách chạy
-            Chạy lệnh sau trong thư mục server để khởi tạo lại chỉ mục tài liệu:
-
-            ```sh
-            # đây là comment shell, không phải heading
-            mvn spring-boot:run
-            ```
-            """);
-    assertThat(passages).hasSize(1);
-    assertThat(passages.get(0).heading()).isEqualTo("Cách chạy");
-    assertThat(passages.get(0).text()).contains("comment shell");
-  }
-
-  @Test
-  void windowsLongSectionsWithOverlap() {
-    String body = ("từ ".repeat(1000)).strip();
-    var passages = MarkdownChunker.split("# Dài\n" + body);
-    assertThat(passages.size()).isGreaterThan(1);
-    // 400-word windows advancing 350 words must cover every word of the section.
-    assertThat(passages.get(0).text().split("\\s+")).hasSize(400);
-  }
-
-  @Test
-  void embeddableKeepsSourceAndHeadingWithTheBody() {
-    String text =
-        MarkdownChunker.embeddable(
-            "reports/Benchmark.md", new MarkdownChunker.Passage("Kết quả", "AP trung bình 0,154"));
-    assertThat(text).contains("reports/Benchmark.md").contains("Kết quả").contains("0,154");
-  }
 
   // --- Rate limiting ---
 
@@ -105,56 +50,59 @@ class ChatParityTest {
     return ward;
   }
 
-  private FindWardTool findWardTool() {
-    Province province = new Province();
-    province.setId("01");
-    province.setName("Hà Nội");
+  private ChatWeatherService weatherLookup() {
+    Province hanoi = new Province();
+    hanoi.setId("01");
+    hanoi.setName("Hà Nội");
+    Province hanoiNeighbor = new Province();
+    hanoiNeighbor.setId("33");
+    hanoiNeighbor.setName("Hưng Yên");
     var geography = mock(GeographyService.class);
+    Ward lang = ward("00004", "Phường Láng", "01");
+    Ward ngocHa = ward("00007", "Phường Ngọc Hà", "01");
+    Ward sameName = ward("12001", "Ngọc Hà", "33");
+    var loaded = java.time.Instant.now();
     when(geography.provinces())
-        .thenReturn(new GeographyService.Catalog<>(List.of(province), java.time.Instant.now(), false));
+        .thenReturn(new GeographyService.Catalog<>(List.of(hanoi, hanoiNeighbor), loaded, false));
     when(geography.wards(null))
-        .thenReturn(
-            new GeographyService.Catalog<>(
-                List.of(ward("00004", "Phường Láng", "01"), ward("00007", "Phường Ngọc Hà", "01")),
-                java.time.Instant.now(),
-                false));
-    return new FindWardTool(geography, json);
+        .thenReturn(new GeographyService.Catalog<>(List.of(lang, ngocHa, sameName), loaded, false));
+    when(geography.wards("01"))
+        .thenReturn(new GeographyService.Catalog<>(List.of(lang, ngocHa), loaded, false));
+    return new ChatWeatherService(geography, mock(OpenMeteoClient.class), json);
   }
 
   @Test
-  void findsWardIgnoringDiacritics() {
-    var result = findWardTool().execute(json.createObjectNode().put("query", "phuong lang"));
-    assertThat(result.payload().path("count").asInt()).isEqualTo(1);
-    assertThat(result.payload().path("wards").path(0).path("ward_id").asText()).isEqualTo("00004");
-    assertThat(result.payload().path("wards").path(0).path("province_name").asText())
-        .isEqualTo("Hà Nội");
+  void matchesWardIgnoringDiacriticsAndOverridesSelectedWard() {
+    assertThat(weatherLookup().findWardId("Hom nay o Lang co mua khong?", "00007"))
+        .isEqualTo("00004");
   }
 
   @Test
-  void findsEveryWardOfAProvinceByProvinceName() {
-    var result = findWardTool().execute(json.createObjectNode().put("query", "ha noi"));
-    assertThat(result.payload().path("count").asInt()).isEqualTo(2);
+  void filtersSameWardNamesByProvinceInQuestion() {
+    assertThat(weatherLookup().findWardId("Thời tiết Ngọc Hà, Hà Nội", "12001"))
+        .isEqualTo("00007");
   }
 
   @Test
-  void narrowsToTheWardWhenTheProvinceIsSpelledOutToo() {
-    // "Ngọc Hà, Hà Nội" must not fall back to every ward of Hà Nội.
-    var result = findWardTool().execute(json.createObjectNode().put("query", "Ngọc Hà, Hà Nội"));
-    assertThat(result.payload().path("count").asInt()).isEqualTo(1);
-    assertThat(result.payload().path("wards").path(0).path("ward_id").asText()).isEqualTo("00007");
+  void usesSelectedProvinceToResolveSameWardNames() {
+    assertThat(weatherLookup().findWardId("Mưa ở Ngọc Hà không?", "00004"))
+        .isEqualTo("00007");
   }
 
   @Test
-  void reportsNoMatchInsteadOfGuessing() {
-    var result = findWardTool().execute(json.createObjectNode().put("query", "không có thật"));
-    assertThat(result.payload().path("count").asInt()).isZero();
-    assertThat(result.payload().path("hint").asText()).contains("Không tìm thấy");
+  void asksForClarificationWhenWardNameIsAmbiguous() {
+    assertThatThrownBy(() -> weatherLookup().findWardId("Mưa ở Ngọc Hà không?", null))
+        .isInstanceOf(ApiException.class).hasMessageContaining("trùng khớp");
   }
 
   @Test
-  void rejectsMissingQueryWithoutThrowing() {
-    var result = findWardTool().execute(json.createObjectNode());
-    assertThat(result.payload().path("error").asText()).isNotBlank();
+  void usesSelectedWardWhenQuestionHasNoPlaceName() {
+    assertThat(weatherLookup().findWardId("Mai có mưa không?", "00007")).isEqualTo("00007");
+  }
+
+  @Test
+  void keepsSelectedWardInNamedProvince() {
+    assertThat(weatherLookup().findWardId("Thời tiết Hà Nội thế nào?", "00007")).isEqualTo("00007");
   }
 
   // --- Weather advisory ---
@@ -166,7 +114,7 @@ class ChatParityTest {
     var geography = mock(GeographyService.class);
     when(geography.ward("00004")).thenReturn(ward("00004", "Phường Láng", "01"));
 
-    var advice = new AdviceService(mock(ChatService.class), gemini, geography);
+    var advice = new AdviceService(mock(GeminiToolService.class), json, gemini, geography);
     var response = advice.advice("00004");
 
     assertThat(response.available()).isFalse();
@@ -180,12 +128,11 @@ class ChatParityTest {
     when(gemini.configured()).thenReturn(true);
     var geography = mock(GeographyService.class);
     when(geography.ward("00004")).thenReturn(ward("00004", "Phường Láng", "01"));
-    var chat = mock(ChatService.class);
-    when(chat.singleTurn(anyString())).thenReturn(json.createArrayNode());
-    when(chat.complete(any(), anyString(), any()))
+    var chat = mock(GeminiToolService.class);
+    when(chat.answerForWard(anyString(), anyString(), any(), anyString()))
         .thenThrow(new ApiException(503, "Gemini đang quá tải, vui lòng thử lại sau ít phút."));
 
-    var response = new AdviceService(chat, gemini, geography).advice("00004");
+    var response = new AdviceService(chat, json, gemini, geography).advice("00004");
 
     assertThat(response.available()).isFalse();
     assertThat(response.reason()).contains("quá tải");
@@ -197,29 +144,18 @@ class ChatParityTest {
     when(gemini.configured()).thenReturn(true);
     var geography = mock(GeographyService.class);
     when(geography.ward("00004")).thenReturn(ward("00004", "Phường Láng", "01"));
-    var chat = mock(ChatService.class);
-    when(chat.singleTurn(anyString())).thenReturn(json.createArrayNode());
-    when(chat.complete(any(), anyString(), any()))
-        .thenReturn(new ChatService.Completion("Trời lạnh, nhớ mặc áo ấm.", List.of()));
+    var chat = mock(GeminiToolService.class);
+    when(chat.answerForWard(anyString(), anyString(), any(), anyString()))
+        .thenReturn("Trời lạnh, nhớ mặc áo ấm.");
 
-    var advice = new AdviceService(chat, gemini, geography);
+    var advice = new AdviceService(chat, json, gemini, geography);
     var first = advice.advice("00004");
     var second = advice.advice("00004");
 
     assertThat(first.available()).isTrue();
     assertThat(second.advice()).isEqualTo(first.advice());
     // Cached: the second reader must not cost another Gemini call.
-    verify(chat, times(1)).complete(any(), anyString(), any());
+    verify(chat, times(1)).answerForWard(anyString(), eq("00004"), any(), anyString());
   }
 
-  @Test
-  void declaresSchemaGeminiCanParse() {
-    var declaration = findWardTool().declaration(json);
-    assertThat(declaration.path("name").asText()).isEqualTo("find_ward");
-    assertThat(declaration.path("description").asText()).isNotBlank();
-    assertThat(declaration.path("parameters").path("type").asText()).isEqualTo("OBJECT");
-    assertThat(declaration.path("parameters").path("properties").path("query").path("type").asText())
-        .isEqualTo("STRING");
-    assertThat(declaration.path("parameters").path("required").get(0).asText()).isEqualTo("query");
-  }
 }

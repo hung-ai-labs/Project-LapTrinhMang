@@ -46,8 +46,16 @@ export function useLocations() {
   const provinceLoader = useRef<ResourceLoader<Province[]> | null>(null);
   const wardLoader = useRef<ResourceLoader<Ward[]> | null>(null);
   const { provinceId, wardId, wardName } = selection;
-
   useEffect(() => { writeSelection(selection); }, [selection]);
+
+  useEffect(() => {
+    if (!provinces.length) return;
+    setSelection((current) => {
+      if (provinces.some((row) => row.id === current.provinceId)) return current;
+      const fallback = provinces.find((row) => row.id === DEFAULT_PROVINCE_ID);
+      return fallback ? { ...current, provinceId: fallback.id } : current;
+    });
+  }, [provinces]);
 
   useEffect(() => {
     const loader = new ResourceLoader<Province[]>({
@@ -56,11 +64,6 @@ export function useLocations() {
       onValue: (records, fromCache) => {
         setProvinces(records);
         setCachedProvinces(fromCache);
-        setSelection((current) => {
-          if (records.some((row) => row.id === current.provinceId)) return current;
-          const fallback = records.find((row) => row.id === DEFAULT_PROVINCE_ID);
-          return { ...current, provinceId: fallback?.id ?? current.provinceId };
-        });
       },
       onError: (message, error) => {
         if (isConnectionError(error)) {
@@ -103,7 +106,12 @@ export function useLocations() {
           const defaultWardId = provinceId === DEFAULT_PROVINCE_ID &&
             options.some((row) => row.id === DEFAULT_WARD_ID) ? DEFAULT_WARD_ID : null;
           const picked = options.find((row) => row.id === defaultWardId);
-          return { provinceId, wardId: defaultWardId, wardName: picked?.name ?? current.wardName };
+          return {
+            provinceId,
+            wardId: defaultWardId,
+            wardName: picked?.name ?? current.wardName,
+            source: current.source,
+          };
         });
       },
       onError: (message, error) => {
@@ -158,11 +166,16 @@ export function useLocations() {
     catalogFromCache: cachedProvinces || cachedWards,
     error: provinceError || (wardCatalog.provinceId === provinceId ? wardCatalog.error : ""),
     selectProvince: (id: string) => setSelection({
-      provinceId: id || null, wardId: null, wardName: null,
+      provinceId: id || null, wardId: null, wardName: null, source: "manual",
     }),
     selectWard: (id: string) => setSelection((current) => {
       const picked = wards.find((row) => row.id === id);
-      return { ...current, wardId: picked ? id : null, wardName: picked?.name ?? null };
+      return {
+        ...current,
+        wardId: picked ? id : null,
+        wardName: picked?.name ?? null,
+        source: "manual",
+      };
     }),
     reload: () => {
       provinceLoader.current?.refresh();

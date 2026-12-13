@@ -108,57 +108,19 @@ TCP là byte stream: đọc đến newline, giới hạn frame 8 KiB, idle timeo
 
 Catalog có cache 10 phút và trả header `X-Data-Stale: true` khi phải dùng cache cũ do DB lỗi.
 
-### Chatbot Gemini: SSE, function calling và RAG
+### Chatbot Gemini qua HTTP/JSON
 
-`ChatController → ChatService → GeminiClient` cộng với `List<ChatTool>` được Spring tiêm vào.
-Toàn bộ `/api/v1/chat/**` yêu cầu JWT; API key chỉ nằm ở server, không bao giờ ra frontend.
+React gửi `POST /api/v1/chat/ask` với Bearer JWT, câu hỏi, mã hội thoại nếu có và mã xã/phường.
+`ChatController` gọi `ChatService` để đọc lịch sử hội thoại. `GeminiToolService` gọi
+`ChatWeatherService.findWardId()` để tìm địa danh trong câu hỏi hoặc dùng xã/phường đang chọn
+khi câu hỏi thiếu địa danh. Sau đó backend lấy dữ liệu hiện tại và dự báo từ Open-Meteo.
+`GeminiClient` gọi `generateContent`
+với lịch sử, dữ liệu thời tiết và câu hỏi, rồi backend lưu câu trả lời và trả JSON.
 
-```mermaid
-sequenceDiagram
-  participant R as React
-  participant C as ChatController (SSE)
-  participant S as ChatService
-  participant G as Gemini
-  participant T as ChatTool
-  R->>C: POST /api/v1/chat/ask
-  C->>S: ask(user, request, sink)
-  S->>G: contents = lịch sử + câu mới + functionDeclarations
-  G-->>S: functionCall (+ thoughtSignature)
-  S->>T: execute(args)
-  T-->>S: kết quả + citations
-  S->>G: functionResponse (replay cả thoughtSignature)
-  G-->>S: token stream
-  S-->>C: delta / tool / citations
-  C-->>R: event: delta | tool | citations | done | error
-```
-
-Chọn **SSE** chứ không WebSocket: luồng một chiều, đi trên HTTP thường, trình duyệt tự kết nối
-lại. Cùng dự án nay có bốn tầng để đối chiếu: TCP thô, WebSocket, REST và SSE.
-
-- **Hai pha bắt buộc.** Gemini trả `functionCall` trước, server chạy tool rồi gửi `functionResponse`,
-  sau đó mới có câu trả lời. Tối đa 3 vòng tool cho mỗi câu hỏi.
-- **`thoughtSignature`.** Model Gemini 3.x gắn chữ ký vào part `functionCall`; nếu không replay lại
-  nguyên vẹn, lượt kế tiếp bị từ chối với lỗi 400.
-- **Số liệu không được bịa.** 5 tool thời tiết (`find_ward`, `get_current_weather`, `get_forecast`,
-  `get_history`, `get_alerts`) gọi thẳng service sẵn có. Tool lỗi trả `{"error": ...}` để model tự
-  xoay xở thay vì làm hỏng cả lượt.
-- **RAG** qua `search_documents`: pgvector trong Neon, `gemini-embedding-001` 768 chiều đã chuẩn hóa
-  L2, cosine `1 - (embedding <=> query)`. Dưới ngưỡng `RAG_MIN_SCORE` thì trả "không có trong tài
-  liệu" thay vì đoán. Mỗi câu trả lời kèm trích dẫn `source_path` + `heading`.
-- **Chịu lỗi mạng.** Backoff cho 429/503, chuyển sang model dự phòng khi 404/503, và một ngân sách
-  thời gian chung nhỏ hơn timeout của SSE để client luôn nhận được event `error`.
-- **Rate limit** theo user mỗi phút (`CHAT_RATE_LIMIT_PER_MINUTE`) để giữ hạn mức Gemini.
-
-Bảng `chat_conversations` / `chat_messages` lưu nhiều đoạn chat tách biệt cho mỗi user; mỗi câu hỏi
-mới nạp lại `CHAT_HISTORY_TURNS` lượt gần nhất làm ngữ cảnh.
-
-Build chỉ mục tài liệu (chỉ chạy khi cần, không chạy lúc serve):
-
-```sh
-mvn spring-boot:run -Dspring-boot.run.profiles=index-docs -Dspring-boot.run.arguments="--spring.main.web-application-type=none --weather.enable-tcp=false"
-```
-
-Chạy lại rất rẻ: chỉ đoạn nào đổi nội dung mới phải embed lại (so khớp theo `content_hash`).
+- Dữ liệu hội thoại lưu trong `chat_conversations` và `chat_messages`.
+- Mỗi yêu cầu nạp tối đa `CHAT_HISTORY_TURNS` lượt gần nhất. API giới hạn số câu hỏi
+  theo tài khoản bằng `CHAT_RATE_LIMIT_PER_MINUTE`.
+- Phần **Gợi ý hôm nay** dùng cùng luồng lấy dữ liệu và gọi Gemini, với mã xã/phường của trang Cảnh báo.
 
 ## Collector Java có outbox
 

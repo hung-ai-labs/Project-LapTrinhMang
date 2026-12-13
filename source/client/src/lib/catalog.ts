@@ -11,6 +11,8 @@ export interface StoredSelection {
   provinceId: string | null;
   wardId: string | null;
   wardName: string | null;
+  /** "manual" once the user picked from the dropdowns — geolocation must never override that. */
+  source: "auto" | "manual";
 }
 
 export interface ResourceCache<T> {
@@ -55,15 +57,23 @@ export function writeRaw(key: string, raw: string, storage: Storage | null = bro
 }
 
 export function readSelection(storage: Storage | null = browserStorage()): StoredSelection {
-  const empty: StoredSelection = { provinceId: null, wardId: null, wardName: null };
+  const empty: StoredSelection = {
+    provinceId: null, wardId: null, wardName: null, source: "auto",
+  };
   const raw = readRaw(SELECTION_CACHE_KEY, storage);
   if (!raw) return empty;
   try {
     const value = JSON.parse(raw) as Partial<StoredSelection>;
+    const wardId = typeof value.wardId === "string" ? value.wardId : null;
     return {
       provinceId: typeof value.provinceId === "string" ? value.provinceId : null,
-      wardId: typeof value.wardId === "string" ? value.wardId : null,
+      wardId,
       wardName: typeof value.wardName === "string" ? value.wardName : null,
+      // A selection stored before this field existed could only have come from the dropdowns, so
+      // treat it as manual rather than silently relocating a returning visitor.
+      source: value.source === "auto" || value.source === "manual"
+        ? value.source
+        : wardId ? "manual" : "auto",
     };
   } catch {
     return empty;

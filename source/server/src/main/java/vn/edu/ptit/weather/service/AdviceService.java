@@ -1,5 +1,6 @@
 package vn.edu.ptit.weather.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.*;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -8,13 +9,7 @@ import org.springframework.stereotype.Service;
 import vn.edu.ptit.weather.dto.WeatherDto.AdviceResponse;
 import vn.edu.ptit.weather.exception.ApiException;
 
-/**
- * Turns live readings into "wear a jacket" style advice. The model reaches the data through the
- * same tools the chatbot uses, so the advisory and the chat can never disagree about the numbers.
- *
- * <p>Answers are cached per ward: everyone looking at the same place shares one Gemini call, which
- * is what keeps the free tier usable.
- */
+/** Generates and caches clothing advice for one ward. */
 @Service
 @RequiredArgsConstructor
 public class AdviceService {
@@ -27,18 +22,18 @@ public class AdviceService {
       Nhiệm vụ: dựa trên số đo thật, khuyên người dùng hôm nay nên mặc gì và mang theo gì.
 
       Bắt buộc:
-      - Gọi get_current_weather và get_detailed_conditions cho ward_id được cung cấp.
-        Không tự bịa bất kỳ con số nào.
+      - Dùng dữ liệu Open-Meteo đi kèm. Khi thiếu dữ liệu, nói rõ số liệu chưa có.
       - Viết 2 đến 4 câu, giọng thân thiện, đi thẳng vào việc cần làm:
         áo ấm, áo mưa, ô, kem chống nắng, khẩu trang, hạn chế ra ngoài...
-      - Nêu kèm con số quan trọng nhất làm căn cứ (ví dụ nhiệt độ cảm nhận, chỉ số UV, AQI).
+      - Nêu kèm con số quan trọng nhất làm căn cứ (ví dụ nhiệt độ cảm nhận, chỉ số UV hoặc gió giật).
       - Nếu một chỉ số không lấy được thì bỏ qua, đừng nhắc tới nó.
       - Không dùng markdown, không gạch đầu dòng, chỉ văn xuôi liền mạch.
       """;
 
   private record Cached(AdviceResponse response, Instant expiresAt) {}
 
-  private final ChatService chat;
+  private final GeminiToolService geminiTools;
+  private final ObjectMapper json;
   private final GeminiClient gemini;
   private final GeographyService geography;
   private final Map<String, Cached> cache = new ConcurrentHashMap<>();
@@ -76,9 +71,8 @@ public class AdviceService {
             + wardId
             + ") nên mặc gì và mang theo gì lúc này.";
     try {
-      var completion =
-          chat.complete(chat.singleTurn(prompt), SYSTEM_INSTRUCTION, ChatService.SILENT);
-      String advice = completion.answer().strip();
+      String advice = geminiTools.answerForWard(
+          prompt, wardId, json.createArrayNode(), SYSTEM_INSTRUCTION).strip();
       if (advice.isEmpty()) return AdviceResponse.unavailable("Trợ lý chưa tạo được lời khuyên.");
       return new AdviceResponse(true, advice, null, Instant.now());
     } catch (ApiException e) {

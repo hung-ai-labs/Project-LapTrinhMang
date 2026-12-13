@@ -1,8 +1,13 @@
 package vn.edu.ptit.weather;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
@@ -10,15 +15,20 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.*;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import vn.edu.ptit.weather.entity.*;
 import vn.edu.ptit.weather.network.TcpIngestionServer;
 import vn.edu.ptit.weather.repository.*;
+import vn.edu.ptit.weather.service.GeminiClient;
+import vn.edu.ptit.weather.service.OpenMeteoClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -30,6 +40,8 @@ class ApiIntegrationTest {
   @Autowired ObservationRepository observations;
   @Autowired UserRepository users;
   @Autowired TcpIngestionServer tcp;
+  @MockitoBean GeminiClient gemini;
+  @MockitoSpyBean OpenMeteoClient openMeteo;
   @LocalServerPort int port;
 
   @BeforeEach
@@ -63,6 +75,54 @@ class ApiIntegrationTest {
     headers.setBearerAuth(token);
     headers.setContentType(MediaType.APPLICATION_JSON);
     return new HttpEntity<>(data, headers);
+  }
+
+  @Test
+  void chatSendsWeatherWithQuestionAndStoresOnlyTheOriginalMessage() throws Exception {
+    String question = "Hôm nay ở đây bao nhiêu độ?";
+    doReturn(json.readTree("""
+        {"timezone":"Asia/Ho_Chi_Minh","current":{"temperature_2m":27.5},
+         "current_units":{"temperature_2m":"°C"}}
+        """)).when(openMeteo).fetch(eq(21.03), eq(105.85), anyMap());
+    when(gemini.generateAnswer(any(), anyString()))
+        .thenReturn("Đây là câu trả lời kiểm thử.");
+    var registration = http.postForEntity(
+        "/api/v1/auth/register",
+        Map.of("name", "Chat test", "email", UUID.randomUUID() + "@example.com",
+            "password", "A-test-password-123"),
+        String.class);
+    assertThat(registration.getStatusCode().value()).isEqualTo(201);
+    String token = body(registration).path("data").path("access_token").asText();
+
+    var response = http.postForEntity(
+        "/api/v1/chat/ask",
+        authorized(token, Map.of("message", question, "ward_id", "00004")),
+        String.class);
+    assertThat(response.getStatusCode().value()).withFailMessage(response.getBody()).isEqualTo(200);
+    assertThat(response.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON))
+        .isTrue();
+    var answer = body(response).path("data");
+    String conversationId = answer.path("conversation_id").asText();
+    assertThat(conversationId).isNotBlank();
+    var message = answer.path("message");
+    assertThat(message.path("role").asText()).isEqualTo("model");
+    assertThat(message.path("content").asText()).isEqualTo("Đây là câu trả lời kiểm thử.");
+
+    var requests = inOrder(openMeteo, gemini);
+    requests.verify(openMeteo).fetch(eq(21.03), eq(105.85), anyMap());
+    var contents = ArgumentCaptor.forClass(ArrayNode.class);
+    requests.verify(gemini).generateAnswer(contents.capture(), anyString());
+    String prompt = contents.getValue().get(0).path("parts").get(0).path("text").asText();
+    assertThat(prompt).contains("Open-Meteo", "27.5", question);
+
+    var history = http.exchange(
+        "/api/v1/chat/conversations/" + conversationId + "/messages",
+        HttpMethod.GET, authorized(token, null), String.class);
+    assertThat(history.getStatusCode().value()).isEqualTo(200);
+    var messages = body(history).path("data");
+    assertThat(messages.size()).isEqualTo(2);
+    assertThat(messages.get(0).path("content").asText()).isEqualTo(question);
+    assertThat(messages.get(1)).isEqualTo(message);
   }
 
   @Test
