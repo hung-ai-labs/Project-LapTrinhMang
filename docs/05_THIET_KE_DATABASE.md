@@ -120,4 +120,4 @@ Main giữ nguyên 0001_observations và 0002_users. PR chỉ thêm **một file
 
 Tài khoản đã có giữ created_at; updated_at khởi tạo bằng created_at khi bổ sung trường. Timestamp của observations cũ được backfill theo lúc migration, không thể suy lại thời gian server từng nhận bản tin.
 
-Downgrade bị chặn khi còn danh mục hoặc địa chỉ đã lưu cần giữ. Các kiểm thử migration/import chỉ chạy trên SQLite tạm; không tự áp dụng vào Neon. Kế hoạch kiểm thử nằm ở `.plans/plan_process/2026-11-03-db-models-import-test-plan.md`.
+Downgrade bị chặn khi còn danh mục hoặc địa chỉ đã lưu cần giữ. Các kiểm thử migration/import chỉ chạy trên SQLite tạm; không tự áp dụng vào Neon.
