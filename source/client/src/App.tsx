@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { auth, getAuthSession, restoreAuthSession } from "./lib/auth";
-import PageTabs from "./components/PageTabs";
+import PageTabs, { SHOW_ALERTS } from "./components/PageTabs";
 import ProviderForecastPage from "./components/ProviderForecastPage";
 import ChatPage from "./components/ChatPage";
 import { api, type City } from "./lib/api";
@@ -22,6 +22,12 @@ export default function App() {
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
+  useEffect(() => {
+    if (!SHOW_ALERTS && path === "/alerts") {
+      window.history.replaceState({}, "", "/");
+      setPath("/");
+    }
+  }, [path]);
   const navigate = (next: string) => {
     window.history.pushState({}, "", next);
     setPath(window.location.pathname);
@@ -31,7 +37,9 @@ export default function App() {
     return <AuthPage onGuest={() => navigate("/")} />;
   }
   if (path === "/forecast") return <ProviderForecastPage onNavigate={navigate} city={forecastCity} onCityChange={setForecastCity} />;
-  return <Dashboard onNavigate={navigate} locations={locations} view={path} />;
+  // An old /alerts link falls back to the overview while alerts are hidden.
+  const view = !SHOW_ALERTS && path === "/alerts" ? "/" : path;
+  return <Dashboard onNavigate={navigate} locations={locations} view={view} />;
 }
 
 type AdviceData = { available: boolean; advice: string | null; reason: string | null };
@@ -132,7 +140,7 @@ function Dashboard({ onNavigate, locations, view }: {
         </header>
         <section className="heading">
           <div>
-            <p className="eyebrow">QUAN SÁT · DỰ BÁO · CẢNH BÁO</p>
+            <p className="eyebrow">{SHOW_ALERTS ? "QUAN SÁT · DỰ BÁO · CẢNH BÁO" : "QUAN SÁT · DỰ BÁO"}</p>
             <h1>{view === "/alerts" ? "Cảnh báo thời tiết." : "Thời tiết trong tầm mắt."}</h1>
             <p>Dữ liệu liên tục, cập nhật qua từng bản tin.</p>
           </div>
@@ -214,7 +222,7 @@ function Dashboard({ onNavigate, locations, view }: {
             </button>
           </section>
           </>}
-          <section className="glass alerts" aria-live="polite">
+          {SHOW_ALERTS && <section className="glass alerts" aria-live="polite">
             <h2><span aria-hidden="true">⚠</span> Cảnh báo thời tiết</h2>
             {!event ? <p>Chưa có dữ liệu để đánh giá.</p> : !event.alerts.length ? <p>Chưa ghi nhận chỉ số thời tiết vượt ngưỡng{stale ? " trong bản tin gần nhất" : ""}.</p> : event.alerts.map((alert) => <p className="alert" key={alert.code}>{alert.message}</p>)}
             <small>Ngưỡng demo · Không thay thế cảnh báo khí tượng chính thức</small>
@@ -234,7 +242,7 @@ function Dashboard({ onNavigate, locations, view }: {
                 : <p>{advice.text || advice.reason}</p>}
               {advice.text && <small>Gemini tổng hợp từ dữ liệu Open-Meteo · Không phải cảnh báo chính thức</small>}
             </div>}
-          </section>
+          </section>}
         </div>)}
         <footer><p>Nguồn: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Mưa quy đổi theo kỳ tích lũy sang mm/h.</p><p>Weather Stream · Giờ Việt Nam (UTC+7)</p><p>Nền minh họa theo thời tiết và giờ Việt Nam · Không phải ảnh trực tiếp</p></footer>
       </main>

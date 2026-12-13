@@ -1,8 +1,11 @@
 import type { MouseEvent } from "react";
 
+/** Hides the alerts tab, the alerts card and the AI advice; set to true to bring them back. */
+export const SHOW_ALERTS = false;
+
 export const pageTabs = [
   { href: "/", label: "Tổng quan" },
-  { href: "/alerts", label: "Cảnh báo" },
+  ...(SHOW_ALERTS ? [{ href: "/alerts", label: "Cảnh báo" }] : []),
   { href: "/forecast", label: "Dự báo" },
   { href: "/chat", label: "Trợ lý" },
 ];
