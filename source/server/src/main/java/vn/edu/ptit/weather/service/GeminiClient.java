@@ -112,7 +112,6 @@ public class GeminiClient {
           HttpRequest.newBuilder(
                   URI.create(baseUrl + "/models/" + model + ":generateContent"))
               .timeout(GENERATION_TIMEOUT)
-              // Key travels in a header, never in the URL, so it cannot leak through access logs.
               .header("x-goog-api-key", apiKey)
               .header("Content-Type", "application/json")
               .POST(
